@@ -1,0 +1,59 @@
+name: Unity iOS build
+on: workflow_dispatch
+permissions: {}
+jobs:
+  build:
+    if: github.actor == github.repository_owner && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 100
+    steps:
+      - name: Fetch and verify private export
+        env:
+          SOURCE_URL: ${{ secrets.SOURCE_URL }}
+          DIGEST: ${{ secrets.DIGEST }}
+        run: |
+          set -eu
+          exec > "$RUNNER_TEMP/fetch.log" 2>&1
+          curl -fsSL --retry 3 "$SOURCE_URL" -o "$RUNNER_TEMP/export.zip"
+          echo "$DIGEST  $RUNNER_TEMP/export.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/export.zip" -d "$RUNNER_TEMP/project"
+          chmod -R u+x "$RUNNER_TEMP/project"
+      - name: Compile for iPhone and iPad
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/project"
+          xcodebuild -quiet -project Unity-iPhone.xcodeproj -scheme Unity-iPhone -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/out" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > "$RUNNER_TEMP/build.log" 2>&1
+      - name: Package device build
+        run: |
+          set -eu
+          exec >>"$RUNNER_TEMP/build.log" 2>&1
+          mkdir Payload
+          cp -R "$RUNNER_TEMP"/out/Build/Products/Release-iphoneos/*.app Payload/
+          ditto -c -k --keepParent Payload "$RUNNER_TEMP/game.ipa"
+          unzip -tq "$RUNNER_TEMP/game.ipa"
+      - name: Return output to private destination
+        if: always() && !cancelled()
+        env:
+          DESTINATION: ${{ secrets.DESTINATION }}
+          RETURN_KEY: ${{ secrets.RETURN_KEY }}
+        run: |
+          set -eu
+          exec >"$RUNNER_TEMP/transfer.log" 2>&1
+          umask 077
+          cd "$RUNNER_TEMP"
+          printf '%s\n' "$RETURN_KEY" > return_key
+          unset RETURN_KEY
+          trap 'rm -f "$RUNNER_TEMP/return_key"' EXIT
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > hosts
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/return_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/hosts"
+          mkdir result
+          cd result
+          if test -s ../game.ipa; then
+            split -b 40m ../game.ipa part-
+            shasum -a 256 ../game.ipa > checksum
+          fi
+          if test -f ../build.log; then tail -c 4000000 ../build.log > build.txt; else echo 'Fetch failed' > status.txt; fi
+          git init -q
+          git add .
+          git -c user.name=Builder -c user.email=builder@localhost commit -qm "Private build output"
+          git push "git@github.com:$DESTINATION.git" "HEAD:refs/heads/output-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
