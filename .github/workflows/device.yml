@@ -16,7 +16,10 @@ jobs:
           exec > "$RUNNER_TEMP/fetch.log" 2>&1
           curl -fsSL --retry 3 "$SOURCE_URL" -o "$RUNNER_TEMP/export.zip"
           echo "$DIGEST  $RUNNER_TEMP/export.zip" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/export.zip" -d "$RUNNER_TEMP/project"
+          df -h "$RUNNER_TEMP"
+          python3 -m zipfile -e "$RUNNER_TEMP/export.zip" "$RUNNER_TEMP/project"
+          rm -f "$RUNNER_TEMP/export.zip"
+          df -h "$RUNNER_TEMP"
           chmod -R u+x "$RUNNER_TEMP/project"
       - name: Compile for iPhone and iPad
         run: |
@@ -30,6 +33,7 @@ jobs:
           mkdir Payload
           cp -R "$RUNNER_TEMP"/out/Build/Products/Release-iphoneos/*.app Payload/
           ditto -c -k --keepParent Payload "$RUNNER_TEMP/game.ipa"
+          rm -rf "$RUNNER_TEMP/out" "$RUNNER_TEMP/project"
           unzip -tq "$RUNNER_TEMP/game.ipa"
       - name: Return output to private destination
         if: always() && !cancelled()
@@ -52,8 +56,9 @@ jobs:
             split -b 40m ../game.ipa part-
             shasum -a 256 ../game.ipa > checksum
           fi
-          if test -f ../build.log; then tail -c 4000000 ../build.log > build.txt; else echo 'Fetch failed' > status.txt; fi
+          if test -f ../build.log; then tail -c 4000000 ../build.log > build.txt; else tail -c 5000 ../fetch.log > status.txt; fi
           git init -q
           git add .
           git -c user.name=Builder -c user.email=builder@localhost commit -qm "Private build output"
           git push "git@github.com:$DESTINATION.git" "HEAD:refs/heads/output-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
