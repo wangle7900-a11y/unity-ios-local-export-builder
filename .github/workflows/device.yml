@@ -20,7 +20,7 @@ jobs:
           python3 -m zipfile -e "$RUNNER_TEMP/export.zip" "$RUNNER_TEMP/project"
           rm -f "$RUNNER_TEMP/export.zip"
           df -h "$RUNNER_TEMP"
-          test "$(plutil -extract CFBundleVersion raw "$RUNNER_TEMP/project/Info.plist")" = "29"
+          test "$(plutil -extract CFBundleVersion raw "$RUNNER_TEMP/project/Info.plist")" = "33"
           grep -q FriendsIPs "$RUNNER_TEMP/project/Libraries/Plugins/iOS/FriendsController.mm"
           chmod -R u+x "$RUNNER_TEMP/project"
       - name: Compile for iPhone and iPad
@@ -34,7 +34,7 @@ jobs:
           exec >>"$RUNNER_TEMP/build.log" 2>&1
           mkdir Payload
           cp -R "$RUNNER_TEMP"/out/Build/Products/Release-iphoneos/*.app Payload/
-          test "$(plutil -extract CFBundleVersion raw Payload/*.app/Info.plist)" = "29"
+          test "$(plutil -extract CFBundleVersion raw Payload/*.app/Info.plist)" = "33"
           ditto -c -k --keepParent Payload "$RUNNER_TEMP/game.ipa"
           rm -rf "$RUNNER_TEMP/out" "$RUNNER_TEMP/project"
           unzip -tq "$RUNNER_TEMP/game.ipa"
